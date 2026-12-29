@@ -303,13 +303,13 @@ async function doBleScan() {
   try {
     document.getElementById('sig-ble').textContent = 'scanning...';
     const scan = await navigator.bluetooth.requestLEScan({ acceptAllAdvertisements: true });
-    let count = 0;
-    const handler = () => { count++; };
+    const seen = new Set(); // one device sends many advertisements, so count distinct device ids
+    const handler = e => { seen.add(e.device.id); };
     navigator.bluetooth.addEventListener('advertisementreceived', handler);
     await new Promise(r => setTimeout(r, 8000));
     try { scan.stop(); } catch (e) {}
     navigator.bluetooth.removeEventListener('advertisementreceived', handler);
-    bleCount = count;
+    bleCount = seen.size;
   } catch (e) {
     document.getElementById('sig-ble').textContent = 'bluetooth not available in this browser';
   }
@@ -380,7 +380,7 @@ function updateEstimate() {
   document.getElementById('density-env').textContent = envType;
   document.getElementById('crowd-fill').style.width = pct + '%';
 
-  document.getElementById('sig-ble').textContent = bleCount > 0 ? bleCount + ' advertisements received' : 'not scanning (requires Chrome + Android)';
+  document.getElementById('sig-ble').textContent = bleCount > 0 ? bleCount + (bleCount === 1 ? ' device' : ' devices') + ' in range' : 'not scanning (requires Chrome + Android)';
   document.getElementById('sig-ble').className = 'sig-val ' + (bleCount > 0 ? 'good' : '');
   document.getElementById('sig-net').textContent = netType;
   document.getElementById('sig-rtt').textContent = conn && conn.rtt != null ? conn.rtt + ' ms' + (rtt > 100 ? ' (congested)' : '') : '—';
