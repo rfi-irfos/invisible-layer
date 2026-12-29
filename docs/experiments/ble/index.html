@@ -140,7 +140,7 @@
 </div>
 <script>
 const bleAvailable = !!navigator?.bluetooth;
-let scanning = false, demoTimer = null, packets = 0;
+let scanning = false, demoTimer = null, packets = 0, leScan = null;
 const devices = new Map();
 
 window.addEventListener('DOMContentLoaded', function() {
@@ -159,12 +159,15 @@ async function startScan() {
     setEmpty('<span style="animation:pulse 1s ease-in-out infinite;display:inline-block">◉</span> scanning...');
     scanning = true;
     if (navigator.bluetooth.requestLEScan) {
-      await navigator.bluetooth.requestLEScan({ acceptAllAdvertisements: true });
+      const scan = await navigator.bluetooth.requestLEScan({ acceptAllAdvertisements: true });
+      if (!scanning) { scan.stop(); return; } // stopped while the permission prompt was open
+      leScan = scan;
       navigator.bluetooth.addEventListener('advertisementreceived', onAdvert);
     } else {
       const d = await navigator.bluetooth.requestDevice({ acceptAllDevices:true, optionalServices:[] });
-      ingest(d.id, d.name||null, -65+rand(20), null);
+      ingest(d.id, d.name||null, null, null); // the device picker does not report signal strength
       clearEmpty();
+      stopAll();
     }
   } catch(e) {
     stopAll();
@@ -175,7 +178,7 @@ async function startScan() {
 function onAdvert(e) {
   if (!scanning) return;
   const mfr = e.manufacturerData ? [...e.manufacturerData.keys()][0] : null;
-  ingest(e.device.id, e.device.name||e.name||null, e.rssi, mfr);
+  ingest(e.device.id, e.device.name||e.name||null, e.rssi ?? null, mfr);
   tick();
   clearEmpty();
 }
@@ -218,7 +221,7 @@ function startDemo() {
         if (!d) return;
         const r = Math.max(-95, Math.min(-35, d.rssi + rand(6)-3));
         devices.set(id, {...d, rssi:r});
-        const el = document.getElementById('dev-'+CSS.escape(id));
+        const el = document.getElementById('dev-'+id);
         if (el) updateEl(el, d.name, r);
         tick();
       }, 500);
@@ -230,7 +233,7 @@ function startDemo() {
 function ingest(id, name, rssi, mfr) {
   devices.set(id, {name, rssi, mfr});
   document.getElementById('count-devices').textContent = devices.size;
-  const ex = document.getElementById('dev-'+CSS.escape(id));
+  const ex = document.getElementById('dev-'+id);
   ex ? updateEl(ex, name, rssi) : renderEl(id, name, rssi, mfr);
 }
 
@@ -243,6 +246,7 @@ function tick() {
 
 function stopAll() {
   scanning = false;
+  if (leScan) { leScan.stop(); leScan = null; }
   clearTimeout(demoTimer); clearInterval(demoTimer);
   navigator.bluetooth?.removeEventListener?.('advertisementreceived', onAdvert);
   if (bleAvailable) setBtns(true,false,false);
@@ -255,9 +259,9 @@ function setBtns(scan,demo,stop) {
   document.getElementById('btn-stop').style.display = stop?'inline-flex':'none';
 }
 
-function rssiCls(r) { return r>-60?'rssi-strong':r>-75?'rssi-mid':'rssi-weak'; }
-function rssiLbl(r) { return r===null?'?':r>-60?r+' dBm · close':r>-75?r+' dBm · nearby':r+' dBm · far'; }
-function rssiW(r)   { return r===null?20:Math.max(4,Math.min(100,((r+100)/60)*100)); }
+function rssiCls(r) { return r===null?'':r>-60?'rssi-strong':r>-75?'rssi-mid':'rssi-weak'; }
+function rssiLbl(r) { return r===null?'signal not measured':r>-60?r+' dBm · close':r>-75?r+' dBm · nearby':r+' dBm · far'; }
+function rssiW(r)   { return r===null?0:Math.max(4,Math.min(100,((r+100)/60)*100)); }
 function rssiClr(r) { return r>-60?'#00ff41':r>-75?'#f59e0b':'#f87171'; }
 function rand(n)    { return Math.floor(Math.random()*n); }
 
@@ -266,14 +270,17 @@ function renderEl(id, name, rssi, mfr) {
   el.className='device'; el.id='dev-'+id;
   el.innerHTML = `
     <div class="device-top">
-      <span class="device-name">${name||'&lt;unnamed&gt;'}</span>
+      <span class="device-name"></span>
       <span class="device-rssi ${rssiCls(rssi)}">${rssiLbl(rssi)}</span>
     </div>
     <div class="rssi-bar"><div class="rssi-fill" style="width:${rssiW(rssi)}%;background:${rssiClr(rssi)}"></div></div>
     <div class="device-meta">
-      <span>${id}</span>
+      <span class="device-id"></span>
       ${mfr!=null?`<span>mfr 0x${mfr.toString(16).padStart(4,'0')}</span>`:''}
     </div>`;
+  // name and id come from nearby devices: insert as text, never as HTML
+  el.querySelector('.device-name').textContent = name || '<unnamed>';
+  el.querySelector('.device-id').textContent = id;
   document.getElementById('device-list').appendChild(el);
 }
 
